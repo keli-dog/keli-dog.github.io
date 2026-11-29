@@ -1,0 +1,1941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>星光粒子相册 · 手势控制</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1 L14.5 9.5 L23 12 L14.5 14.5 L12 23 L9.5 14.5 L1 12 L9.5 9.5 Z' fill='%238ab8ff'/%3E%3C/svg%3E">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+    color: #cfe8ff; -webkit-font-smoothing: antialiased; user-select: none;
+  }
+  #stage { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; touch-action: none; }
+  canvas { display: block; }
+  button { font-family: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid rgba(120, 180, 255, .8); outline-offset: 3px; }
+
+  /* ===== 首屏 ===== */
+  #intro {
+    position: fixed; inset: 0; z-index: 12; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 36px;
+    background: radial-gradient(ellipse at 50% 44%, rgba(18, 30, 54, .55) 0%, rgba(0, 0, 0, .88) 58%, #000 100%);
+    transition: opacity .9s ease;
+  }
+  #intro.gone { opacity: 0; pointer-events: none; }
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .brand .mark { width: 46px; height: 46px; filter: drop-shadow(0 0 14px rgba(120, 180, 255, .5)); }
+  .brand h1 {
+    font-size: clamp(21px, 3.6vw, 31px); font-weight: 400; letter-spacing: .40em; text-indent: .40em;
+    color: rgba(218, 236, 255, .95); text-shadow: 0 0 34px rgba(105, 160, 255, .38);
+  }
+  .brand .en { font-size: 10px; letter-spacing: .36em; text-indent: .36em; color: rgba(148, 182, 232, .40); }
+  #enterBtn {
+    cursor: pointer; min-height: 52px; padding: 15px 46px; font-size: 15px; letter-spacing: .30em; text-indent: .30em;
+    color: #deecff; background: rgba(16, 30, 58, .42); border: 1px solid rgba(126, 180, 255, .46);
+    border-radius: 40px; transition: border-color .25s, box-shadow .25s, transform .25s, background .25s;
+    box-shadow: 0 0 30px rgba(70, 130, 250, .16), inset 0 0 18px rgba(70, 130, 250, .07); backdrop-filter: blur(4px);
+  }
+  #enterBtn:hover {
+    border-color: rgba(170, 215, 255, .92); background: rgba(24, 46, 88, .55);
+    box-shadow: 0 0 48px rgba(95, 165, 255, .45), inset 0 0 26px rgba(95, 165, 255, .16); transform: translateY(-2px);
+  }
+  #intro .cta { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  #albumBtn {
+    cursor: pointer; padding: 9px 22px; font-size: 12px; letter-spacing: .16em;
+    color: rgba(178, 206, 246, .62); background: transparent;
+    border: 1px solid rgba(126, 180, 255, .20); border-radius: 30px;
+    transition: color .25s, border-color .25s, background .25s;
+  }
+  #albumBtn:hover { color: rgba(228, 240, 255, .95); border-color: rgba(160, 200, 255, .55); background: rgba(20, 40, 76, .34); }
+  #intro .tip { font-size: 11.5px; line-height: 2.0; letter-spacing: .12em; color: rgba(150, 185, 235, .40); text-align: center; }
+  #intro .tip b { font-weight: 500; color: rgba(190, 216, 250, .62); }
+
+  /* ===== 状态（底部一行，克制） ===== */
+  #status {
+    position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 5;
+    max-width: calc(100vw - 40px); font-size: 12.5px; letter-spacing: .16em; text-indent: .16em;
+    color: rgba(178, 206, 244, .60); text-shadow: 0 0 20px rgba(0, 0, 0, .95);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .6s ease;
+  }
+  #status.show { opacity: 1; }
+
+  /* ===== 右上控制 ===== */
+  #menuBtn {
+    position: fixed; top: 18px; right: 18px; z-index: 7; width: 42px; height: 42px; border-radius: 50%;
+    border: 1px solid rgba(130, 175, 240, .26); background: rgba(8, 14, 26, .52); backdrop-filter: blur(10px);
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 3px;
+    opacity: 0; pointer-events: none; transition: opacity .5s ease, border-color .2s, box-shadow .2s;
+  }
+  #menuBtn.show { opacity: 1; pointer-events: auto; }
+  #menuBtn:hover { border-color: rgba(160, 205, 255, .6); box-shadow: 0 0 20px rgba(80, 145, 255, .25); }
+  #menuBtn i { width: 3px; height: 3px; border-radius: 50%; background: rgba(190, 216, 250, .8); font-style: normal; }
+
+  #panel {
+    position: fixed; top: 68px; right: 18px; z-index: 7; width: 198px; padding: 7px;
+    border-radius: 14px; border: 1px solid rgba(120, 170, 240, .20); background: rgba(10, 16, 30, .84);
+    backdrop-filter: blur(16px); box-shadow: 0 16px 46px rgba(0, 0, 0, .55);
+    opacity: 0; transform: translateY(-8px) scale(.98); pointer-events: none; transition: .26s ease;
+  }
+  #panel.open { opacity: 1; transform: none; pointer-events: auto; }
+  #panel button {
+    display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 10px 12px;
+    font-size: 12.5px; letter-spacing: .06em; color: rgba(190, 214, 245, .78);
+    background: transparent; border: 0; border-radius: 8px; cursor: pointer; transition: background .18s, color .18s;
+  }
+  #panel button:hover { background: rgba(90, 140, 220, .14); color: #dcecff; }
+  #panel button span.v { font-size: 11px; color: rgba(140, 175, 220, .55); }
+
+  /* ===== 摄像头预览 ===== */
+  #camWrap {
+    position: fixed; right: 14px; bottom: 14px; z-index: 5; width: 124px; height: 94px; border-radius: 10px;
+    overflow: hidden; background: #04060b; border: 1px solid rgba(120, 180, 255, .22);
+    box-shadow: 0 0 22px rgba(50, 110, 240, .12); transition: border-color .3s, box-shadow .3s, opacity .5s ease, transform .5s ease;
+  }
+  #camWrap.tracking { border-color: rgba(125, 255, 176, .42); box-shadow: 0 0 24px rgba(85, 215, 155, .24); }
+  #camWrap.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
+  #cam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); filter: saturate(1.06) contrast(1.04); display: block; }
+  #camOff { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; font-size: 10.5px; line-height: 1.6; letter-spacing: .06em; color: rgba(145, 175, 215, .48); }
+
+  /* ===== 加载进度 ===== */
+  #bar { position: fixed; top: 0; left: 0; z-index: 20; height: 2px; width: 0; background: linear-gradient(90deg, rgba(110,160,255,.2), rgba(150,200,255,.9)); box-shadow: 0 0 12px rgba(120,175,255,.7); transition: width .3s ease, opacity .6s ease; opacity: 0; }
+  #bar.on { opacity: 1; }
+
+  #fileInput, #albumInput { display: none; }
+
+  /* 点击照片后的大图查看层 */
+  #lightbox {
+    position: fixed; inset: 0; z-index: 30; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(2, 4, 10, .78); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    cursor: zoom-out;
+  }
+  #lightbox.on { display: flex; animation: lbFade .22s ease both; }
+  #lightbox img {
+    max-width: 76vw; max-height: 76vh; border-radius: 10px;
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .75), 0 0 0 1px rgba(255, 255, 255, .14);
+    transform: scale(.94); opacity: 0; transition: transform .26s cubic-bezier(.2,.8,.2,1), opacity .26s ease;
+  }
+  #lightbox.on img { transform: scale(1); opacity: 1; }
+  @keyframes lbFade { from { opacity: 0; } to { opacity: 1; } }
+  @media (min-width: 820px) {
+    #camWrap { width: 168px; height: 126px; right: 18px; bottom: 18px; }
+    #status { bottom: 40px; font-size: 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #intro, #status, #panel, #menuBtn { transition-duration: .01ms; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="bar"></div>
+
+<div id="intro">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 L14.5 9.5 L23 12 L14.5 14.5 L12 23 L9.5 14.5 L1 12 L9.5 9.5 Z" fill="#8ab8ff"/></svg>
+    <h1>星光粒子相册</h1>
+    <div class="en">STAR-DUST ALBUM</div>
+  </div>
+  <div class="cta">
+    <button id="enterBtn" type="button">选择一张记忆</button>
+    <button id="albumBtn" type="button">添加相册照片 · 最多 15 张</button>
+  </div>
+  <div class="tip">照片只在本机处理，不会上传<br><b>张开手掌</b>化作星尘 · <b>轻轻握拳</b>星光重聚</div>
+</div>
+
+<div id="status" role="status" aria-live="polite"></div>
+
+<button id="menuBtn" type="button" aria-label="设置菜单" aria-expanded="false"><i></i><i></i><i></i></button>
+<div id="panel" role="menu" aria-label="控制面板">
+  <button type="button" data-act="photo" role="menuitem">更换照片</button>
+  <button type="button" data-act="cam" role="menuitem">摄像头 <span class="v" data-v="cam">开</span></button>
+  <button type="button" data-act="sound" role="menuitem">环境音 <span class="v" data-v="sound">关</span></button>
+  <button type="button" data-act="quality" role="menuitem">画质 <span class="v" data-v="quality">自动</span></button>
+  <button type="button" data-act="shot" role="menuitem">保存画面</button>
+  <button type="button" data-act="album" role="menuitem">相册照片 <span class="v" data-v="album">可多选</span></button>
+  <button type="button" data-act="full" role="menuitem">全屏</button>
+</div>
+
+<div id="camWrap" class="hidden"><video id="cam" autoplay playsinline muted></video><div id="camOff">摄像头待开启</div></div>
+
+<input type="file" id="fileInput" accept="image/*">
+<input type="file" id="albumInput" accept="image/*" multiple>
+<div id="lightbox" aria-hidden="true"><img alt="放大的照片"></div>
+
+<script>
+/* =========================================================================
+   星光粒子相册 · 手势控制
+   单文件 / 全离线 / Three.js + MediaPipe Hands + 自定义 GLSL
+   粒子形变整体在 GPU 顶点着色器中完成（CPU 每帧只写 uniform）
+   ========================================================================= */
+(function () {
+  'use strict';
+
+  /* ======================= 0. 参数集中配置 ======================= */
+  var CFG = {
+    maxParticles: 20000,      // 粒子上限（实际绘制数由画质档位决定，drawRange 截断）
+    edgeParticles: 2400,      // 照片边缘星尘层
+    scatterRadius: 10.0,      // 星云展开半径
+    photoMaxW: 14.6,          // 照片世界宽度上限
+    photoMaxH: 9.4,           // 照片世界高度上限（约占屏高 65%）
+    photoTexMax: 1600,        // 照片纹理长边
+    sampleMax: 300,           // 采样画布长边
+    morphBase: 3.4,           // 常规形态过渡速度
+    morphFist: 7.2,           // 握拳收敛速度（更有"引力吸入"感）
+    enterPhoto: 0.16,         // 开合度低于此值 → 进入照片态
+    exitPhoto: 0.30,          // 高于此值 → 退出照片态（滞回，防抖）
+    enterNebula: 0.86,        // 高于此值 → 完全散开
+    exitNebula: 0.72,
+    holdMs: 130,              // 状态最短保持时间
+    mouseRadius: 4.8,         // 鼠标斥力半径（世界单位）
+    bloomThreshold: 0.86,     // 泛光亮度阈值（只吃最亮的高光，避免整屏发白）
+    bloomStrength: 0.34
+  };
+
+  /* 画质档位：粒子数 / 像素比上限 / 泛光 / 漂移强度 */
+  var TIERS = {
+    high:     { n: 20000, dpr: 2.00, bloom: true,  drift: 1.00, label: '高' },
+    balanced: { n: 14000, dpr: 1.75, bloom: true,  drift: 0.82, label: '平衡' },
+    eco:      { n: 7000,  dpr: 1.00, bloom: false, drift: 0.55, label: '节能' }
+  };
+
+  var REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+
+  /* ======================= 1. 工具函数 ======================= */
+  function $(id) { return document.getElementById(id); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function smoothstep(e0, e1, x) { var t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function dist3(a, b) {
+    var dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  /* ======================= 2. DOM ======================= */
+  var canvas = $('stage');
+  var intro = $('intro');
+  var enterBtn = $('enterBtn');
+  var statusEl = $('status');
+  var menuBtn = $('menuBtn');
+  var panel = $('panel');
+  var camVideo = $('cam');
+  var camWrap = $('camWrap');
+  var camOff = $('camOff');
+  var fileInput = $('fileInput');
+  var bar = $('bar');
+
+  function say(text) {
+    if (statusEl.textContent === text) return;
+    statusEl.textContent = text;
+    statusEl.classList.add('show');
+  }
+
+  /* ======================= 3. 渲染器与场景 ======================= */
+  var renderer = null, scene = null, camera = null, clock = null;
+  var MAXN = CFG.maxParticles;
+
+  var geo = null, mat = null, points = null;
+  var edgeGeo = null, edgeMat = null, edgePoints = null;
+  var aPhoto = null, aScatter = null, aColors = null, aSizes = null, aPhases = null,
+      aFreqs = null, aJitters = null, aDrifts = null, aLayers = null;
+  var edgePos = null, edgeColors = null, edgeSizes = null, edgeJitter = null, edgeCount = 0;
+  var sparkGeo = null, sparkMat = null, sparkPoints = null;
+  var sparkPos = null, sparkCol = null, sparkSz = null, sparkPh = null;
+
+  var uniforms = null;
+  var photoMesh = null, photoGlow = null, photoTex = null;
+  var photoNatW = 0, photoNatH = 0, photoWs = 0;
+  var starfield = null;
+
+  var raycaster = null, planeZ = null, mouseWorld = null, pointerNDC = null;
+  var pointerActive = false, pointerPulse = 0, mouseForce = 0, pointerLast = 0, pointerDown = false;
+  var ptrStartX = 0, ptrStartY = 0, ptrStartT = 0;   // 用于区分"轻点照片"和"拖动"
+
+  /* 泛光管线（自建，不依赖 three 的 addons，保证单文件离线） */
+  var bloomOn = false, rtScene = null, rtA = null, rtB = null;
+  var quadScene = null, quadCam = null, quadMesh = null;
+  var brightMat = null, blurMat = null, compMat = null;
+
+  function makeSprite() {
+    var c = document.createElement('canvas');
+    c.width = c.height = 128;
+    var g = c.getContext('2d');
+    var grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0.00, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.16, 'rgba(255,255,255,0.94)');
+    grad.addColorStop(0.42, 'rgba(255,255,255,0.42)');
+    grad.addColorStop(1.00, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    var tex = new THREE.CanvasTexture(c);
+    // 禁用 mipmap：轻量软渲染下小尺寸采样会丢 alpha，粒子整体发黑
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  }
+
+  /* 四芒星贴图：中心亮核 + 两条细长星芒 */
+  function makeStarSprite() {
+    var c = document.createElement('canvas');
+    c.width = c.height = 128;
+    var g = c.getContext('2d');
+    g.translate(64, 64);
+    var gh = g.createLinearGradient(-62, 0, 62, 0);
+    gh.addColorStop(0, 'rgba(255,255,255,0)');
+    gh.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+    gh.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gh;
+    g.fillRect(-62, -0.9, 124, 1.8);
+    var gv = g.createLinearGradient(0, -62, 0, 62);
+    gv.addColorStop(0, 'rgba(255,255,255,0)');
+    gv.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+    gv.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gv;
+    g.fillRect(-0.9, -62, 1.8, 124);
+    var rg = g.createRadialGradient(0, 0, 0, 0, 0, 16);
+    rg.addColorStop(0, 'rgba(255,255,255,1)');
+    rg.addColorStop(0.4, 'rgba(255,255,255,0.55)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg;
+    g.beginPath(); g.arc(0, 0, 16, 0, Math.PI * 2); g.fill();
+    var tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  }
+
+  /* ======================= 4. 着色器 ======================= */
+  var VERT_MAIN = [
+    'attribute vec3 color;',     // 每个粒子的颜色（照片像素色 / 星尘色）
+    'attribute vec3 aPhoto;',    // 照片中的位置（静止）
+    'attribute vec3 aScatter;',  // 星云中的位置（静止）
+    'attribute vec3 aDrift;',    // 漂浮方向
+    'attribute float aSize;',
+    'attribute float aPhase;',
+    'attribute float aFreq;',
+    'attribute float aJitter;',  // 0~1 随机，用于逐粒子错峰
+    'attribute float aLayer;',   // 0=核心 0.5=旋臂 1=远景
+    'uniform float uTime;',
+    'uniform float uMix;',       // 1=球状星云 0=照片
+    'uniform float uSpin;',      // 星云整体自转角（仅作用于球壳，不影响照片位）
+    'uniform float uPhotoScale;',// 握拳时的照片放大倍率
+    'uniform float uPixelRatio;',
+    'uniform float uScale;',
+    'uniform float uDrift;',
+    'uniform float uTwinkle;',
+    'uniform float uMouseForce;',
+    'uniform float uImpact;',    // 张手爆发脉冲
+    'uniform vec3 uMouse;',
+    'uniform vec3 uHand;',       // 手掌位置（世界坐标）
+    'varying vec3 vColor;',
+    'varying float vTwinkle;',
+    'varying float vAlpha;',
+    'void main() {',
+    // —— 逐粒子错峰：每个粒子延迟 aJitter*0.22，再乘 1.45 提前满值，整体仍是连续过渡
+    '  float mm = clamp((uMix - aJitter * 0.22) * 1.45, 0.0, 1.0);',
+    '  mm = mm * mm * (3.0 - 2.0 * mm);',
+    // —— 照片位与星云位在 GPU 内插值（CPU 不再每帧写 position）
+    // —— 照片位与球壳位在 GPU 内插值；球壳绕 Y 轴缓慢自转，照片位不转
+    '  vec3 sp = aScatter;',
+    '  float cs = cos(uSpin), sn = sin(uSpin);',
+    '  float rx = sp.x * cs - sp.z * sn;',
+    '  float rz = sp.x * sn + sp.z * cs;',
+    '  sp.x = rx; sp.z = rz;',
+    '  vec3 p = mix(aPhoto * uPhotoScale, sp, mm);',
+    // —— 手掌位置带来的层次视差：远景层位移更大，形成纵深
+    '  p.xy += uHand.xy * (0.10 + 0.42 * aLayer) * mm;',
+    // —— 分层漂移：远景层快、核心层慢，制造速度差
+    '  float t = uTime * (0.55 + 0.85 * aLayer) * aFreq;',
+    '  p += aDrift * sin(t + aPhase) * uDrift * (0.30 + 0.95 * aLayer) * mm;',
+    // —— 低成本伪 curl 噪声（两条正交三角波，近似涡流漂移）
+    '  float nx = sin(p.y * 0.55 + uTime * 0.42 + aPhase);',
+    '  float ny = cos(p.x * 0.50 - uTime * 0.36 + aPhase * 1.3);',
+    '  p.x += nx * 0.26 * uDrift * mm;',
+    '  p.y += ny * 0.26 * uDrift * mm;',
+    // —— 鼠标斥力：指针附近粒子被推开并抬起 Z
+    '  vec2 md = p.xy - uMouse.xy;',
+    '  float push = uMouseForce * smoothstep(4.8, 0.0, length(md));',
+    '  p.xy += normalize(md + vec2(0.0001)) * push * 2.2 * (0.25 + 0.75 * uMix);',
+    '  p.z += push * 1.2 * (0.25 + 0.75 * uMix);',
+    // —— 爆发冲击：径向外推，随半径衰减
+    '  float rad = length(p.xy);',
+    '  p.xy += normalize(p.xy + vec2(0.0001)) * uImpact * (0.6 + 0.9 * aLayer) * smoothstep(0.0, 13.0, rad);',
+    '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+    '  gl_Position = projectionMatrix * mv;',
+    // —— 闪烁（reduced-motion 时 uTwinkle≈0，完全静默）
+    '  vTwinkle = 1.0 - uTwinkle * 0.34 + uTwinkle * 0.34 * sin(uTime * aFreq * 1.7 + aPhase * 2.1);',
+    // —— 尺寸：照片态收敛，星云态按层放大；上限 96 防糊片
+    '  float ps = aSize * vTwinkle * uScale * uPixelRatio / max(0.1, -mv.z) * (0.55 + 0.45 * uMix);',
+    '  gl_PointSize = clamp(ps, 0.5, 96.0);',
+    '  vColor = color;',
+    // —— 照片态保留约 10% 亮度：照片上仍有细密星尘，不是一张干平面
+    '  vAlpha = mix(0.05, 0.94, mm) * (0.66 + 0.34 * vTwinkle);',
+    '}'
+  ].join('\n');
+
+  var FRAG_MAIN = [
+    'uniform sampler2D uSprite;',
+    'uniform float uTime;',
+    'uniform float uMix;',
+    'varying vec3 vColor;',
+    'varying float vTwinkle;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  vec4 tex = texture2D(uSprite, gl_PointCoord);',
+    '  if (tex.a < 0.01) discard;',
+    '  float spark = 0.94 + 0.06 * sin(uTime * 3.4 + gl_FragCoord.x * 0.11 + gl_FragCoord.y * 0.09);',
+    '  gl_FragColor = vec4(vColor * vTwinkle * spark * tex.rgb * (0.55 + 0.45 * uMix), tex.a * vAlpha);',
+    '}'
+  ].join('\n');
+
+  /* 边缘星尘层：只在照片态明显，向外轻微飘散，打破矩形照片的硬边 */
+  var VERT_EDGE = [
+    'attribute vec3 color;',
+    'attribute float aSize;',
+    'attribute float aJitter;',
+    'attribute float aPhase;',
+    'attribute vec3 aDrift;',
+    'uniform float uTime;',
+    'uniform float uMix;',
+    'uniform float uPhotoScale;',
+    'uniform float uPixelRatio;',
+    'uniform float uScale;',
+    'uniform float uDrift;',
+    'uniform vec3 uHand;',
+    'varying vec3 vColor;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  vec3 base = position * uPhotoScale;',
+    '  float dsv = smoothstep(0.0, 0.55, uMix);',          // 照片散去时边缘先散
+    '  vec3 p = base;',
+    '  p += aDrift * (dsv * 3.2 + sin(uTime * 0.9 + aPhase) * 0.22 * uDrift);',
+    '  p.xy += uHand.xy * 0.35 * dsv;',
+    '  p.z += dsv * 1.2;',
+    '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+    '  gl_Position = projectionMatrix * mv;',
+    '  float ps = aSize * uScale * uPixelRatio / max(0.1, -mv.z) * (1.0 - 0.55 * uMix);',
+    '  gl_PointSize = clamp(ps, 0.5, 40.0);',
+    '  vColor = color;',
+    '  vAlpha = (1.0 - dsv * 0.85) * (0.35 + 0.65 * aJitter);',
+    '}'
+  ].join('\n');
+
+  var FRAG_EDGE = [
+    'uniform sampler2D uSprite;',
+    'varying vec3 vColor;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  vec4 tex = texture2D(uSprite, gl_PointCoord);',
+    '  if (tex.a < 0.01) discard;',
+    '  gl_FragColor = vec4(vColor * (0.9 + 0.25 * vAlpha), tex.a * vAlpha * 0.85);',
+    '}'
+  ].join('\n');
+
+  /* 星芒层：稀疏的四芒星点，和主体细尘形成"粒子种类"对比 */
+  var VERT_SPARK = [
+    'attribute vec3 color;',
+    'attribute float aSize;',
+    'attribute float aPhase;',
+    'uniform float uSpin;',
+    'uniform float uTime;',
+    'uniform float uPixelRatio;',
+    'uniform float uScale;',
+    'uniform float uMix;',
+    'varying vec3 vColor;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  vec3 p = position;',
+    '  float cs = cos(uSpin), sn = sin(uSpin);',
+    '  float rx = p.x * cs - p.z * sn;',
+    '  float rz = p.x * sn + p.z * cs;',
+    '  p.x = rx; p.z = rz;',
+    '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+    '  gl_Position = projectionMatrix * mv;',
+    '  gl_PointSize = clamp(aSize * uScale * uPixelRatio / max(0.1, -mv.z) * uMix, 0.0, 72.0);',
+    '  vColor = color;',
+    '  vAlpha = uMix * (0.34 + 0.26 * sin(uTime * 0.8 + aPhase));',
+    '}'
+  ].join('\n');
+
+  var FRAG_SPARK = [
+    'uniform sampler2D uStar;',
+    'varying vec3 vColor;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  vec4 tx = texture2D(uStar, gl_PointCoord);',
+    '  if (tx.a < 0.01) discard;',
+    '  gl_FragColor = vec4(vColor * tx.rgb, tx.a * vAlpha);',
+    '}'
+  ].join('\n');
+
+  var VERT_QUAD = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  var FRAG_BRIGHT = [
+    'uniform sampler2D tDiffuse;',
+    'uniform float uThreshold;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vec4 c = texture2D(tDiffuse, vUv);',
+    '  float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));',
+    '  float k = smoothstep(uThreshold, uThreshold + 0.34, l);',
+    '  gl_FragColor = vec4(c.rgb * k, 1.0);',
+    '}'
+  ].join('\n');
+
+  var FRAG_BLUR = [
+    'uniform sampler2D tDiffuse;',
+    'uniform vec2 uDir;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vec3 sum = vec3(0.0);',
+    '  float w[5];',
+    '  w[0] = 0.227027; w[1] = 0.194594; w[2] = 0.121621; w[3] = 0.054054; w[4] = 0.016216;',
+    '  sum += texture2D(tDiffuse, vUv).rgb * w[0];',
+    '  for (int i = 1; i < 5; i++) {',
+    '    vec2 o = uDir * float(i) * 1.35;',
+    '    sum += texture2D(tDiffuse, vUv + o).rgb * w[i];',
+    '    sum += texture2D(tDiffuse, vUv - o).rgb * w[i];',
+    '  }',
+    '  gl_FragColor = vec4(sum, 1.0);',
+    '}'
+  ].join('\n');
+
+  var FRAG_COMP = [
+    'uniform sampler2D tScene;',
+    'uniform sampler2D tBloom;',
+    'uniform float uStrength;',
+    'uniform float uTime;',
+    'uniform float uVignette;',
+    'uniform float uGrain;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vec4 base = texture2D(tScene, vUv);',
+    '  vec3 bloom = texture2D(tBloom, vUv).rgb;',
+    '  vec3 col = base.rgb + bloom * uStrength;',
+    '  vec2 d = vUv - 0.5;',
+    '  col *= 1.0 - dot(d, d) * uVignette;',       // 暗角
+    '  float g = fract(sin(dot(vUv + uTime * 0.0004, vec2(12.9898, 78.233))) * 43758.5453);',
+    '  col += (g - 0.5) * uGrain;',                  // 极轻颗粒
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  /* ======================= 5. 粒子几何（一次性分配最大值） ======================= */
+  function buildGeometry() {
+    aPhoto   = new Float32Array(MAXN * 3);
+    aScatter = new Float32Array(MAXN * 3);
+    aColors  = new Float32Array(MAXN * 3);
+    aSizes   = new Float32Array(MAXN);
+    aPhases  = new Float32Array(MAXN);
+    aFreqs   = new Float32Array(MAXN);
+    aJitters = new Float32Array(MAXN);
+    aDrifts  = new Float32Array(MAXN * 3);
+    aLayers  = new Float32Array(MAXN);
+
+    geo = new THREE.BufferGeometry();
+    // position 仅占位（真实位置在顶点着色器里由 aPhoto/aScatter 计算），关闭视锥剔除
+    geo.setAttribute('position', new THREE.BufferAttribute(aPhoto, 3));
+    geo.setAttribute('aPhoto',    new THREE.BufferAttribute(aPhoto, 3));
+    geo.setAttribute('aScatter',  new THREE.BufferAttribute(aScatter, 3));
+    geo.setAttribute('color',     new THREE.BufferAttribute(aColors, 3));
+    geo.setAttribute('aSize',     new THREE.BufferAttribute(aSizes, 1));
+    geo.setAttribute('aPhase',    new THREE.BufferAttribute(aPhases, 1));
+    geo.setAttribute('aFreq',     new THREE.BufferAttribute(aFreqs, 1));
+    geo.setAttribute('aJitter',   new THREE.BufferAttribute(aJitters, 1));
+    geo.setAttribute('aDrift',    new THREE.BufferAttribute(aDrifts, 3));
+    geo.setAttribute('aLayer',    new THREE.BufferAttribute(aLayers, 1));
+    geo.setDrawRange(0, TIERS.balanced.n);
+
+    edgePos   = new Float32Array(CFG.edgeParticles * 3);
+    edgeColors = new Float32Array(CFG.edgeParticles * 3);
+    edgeSizes = new Float32Array(CFG.edgeParticles);
+    edgeJitter = new Float32Array(CFG.edgeParticles);
+    var edgePhase = new Float32Array(CFG.edgeParticles);
+    var edgeDrift = new Float32Array(CFG.edgeParticles * 3);
+    for (var i = 0; i < CFG.edgeParticles; i++) {
+      edgeJitter[i] = Math.random();
+      edgePhase[i] = Math.random() * Math.PI * 2;
+      var dx = rand(-0.5, 0.5), dy = rand(-0.5, 0.5), dz = rand(-0.3, 0.9);
+      var dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+      edgeDrift[i * 3] = dx / dl; edgeDrift[i * 3 + 1] = dy / dl; edgeDrift[i * 3 + 2] = dz / dl;
+    }
+    edgeGeo = new THREE.BufferGeometry();
+    edgeGeo.setAttribute('position', new THREE.BufferAttribute(edgePos, 3));
+    edgeGeo.setAttribute('color',    new THREE.BufferAttribute(edgeColors, 3));
+    edgeGeo.setAttribute('aSize',    new THREE.BufferAttribute(edgeSizes, 1));
+    edgeGeo.setAttribute('aJitter',  new THREE.BufferAttribute(edgeJitter, 1));
+    edgeGeo.setAttribute('aPhase',   new THREE.BufferAttribute(edgePhase, 1));
+    edgeGeo.setAttribute('aDrift',   new THREE.BufferAttribute(edgeDrift, 3));
+    edgeGeo.setDrawRange(0, 0);
+
+    /* 星芒层（四芒星）*/
+    sparkPos = new Float32Array(SPARK_COUNT * 3);
+    sparkCol = new Float32Array(SPARK_COUNT * 3);
+    sparkSz  = new Float32Array(SPARK_COUNT);
+    sparkPh  = new Float32Array(SPARK_COUNT);
+    for (var q = 0; q < SPARK_COUNT; q++) sparkPh[q] = Math.random() * Math.PI * 2;
+    sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+    sparkGeo.setAttribute('color',    new THREE.BufferAttribute(sparkCol, 3));
+    sparkGeo.setAttribute('aSize',    new THREE.BufferAttribute(sparkSz, 1));
+    sparkGeo.setAttribute('aPhase',   new THREE.BufferAttribute(sparkPh, 1));
+    sparkGeo.setDrawRange(0, 0);
+  }
+
+  /* ======================= 6. 主渲染初始化 ======================= */
+  function boot() {
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    } catch (e) {
+      say('当前环境不支持 WebGL');
+      return false;
+    }
+    var tier = TIERS.balanced;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.dpr));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.setClearColor(0x000000, 1);
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(0, 0, 12);
+
+    handPosT = new THREE.Vector2(0, 0);
+
+    uniforms = {
+      uTime:       { value: 0 },
+      uMix:        { value: 1 },
+    uSpin:       { value: 0 },
+      uPhotoScale: { value: 0.78 },
+      uMouse:      { value: new THREE.Vector3(0, 0, -100) },
+      uMouseForce: { value: 0 },
+      uImpact:     { value: 0 },
+      uHand:       { value: new THREE.Vector3(0, 0, 0) },
+      uSprite:     { value: makeSprite() },
+      uPixelRatio: { value: renderer.getPixelRatio() },
+      uScale:      { value: 14 },
+      uDrift:      { value: REDUCED ? 0.20 : tier.drift },
+      uTwinkle:    { value: REDUCED ? 0.04 : 1.0 }
+    };
+
+    buildGeometry();
+
+    mat = new THREE.ShaderMaterial({
+      uniforms: uniforms, transparent: true, depthWrite: false, depthTest: true,
+      blending: THREE.AdditiveBlending, vertexShader: VERT_MAIN, fragmentShader: FRAG_MAIN
+    });
+    points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    scene.add(points);
+
+    edgeMat = new THREE.ShaderMaterial({
+      uniforms: uniforms, transparent: true, depthWrite: false, depthTest: false,
+      blending: THREE.AdditiveBlending, vertexShader: VERT_EDGE, fragmentShader: FRAG_EDGE
+    });
+    edgePoints = new THREE.Points(edgeGeo, edgeMat);
+    edgePoints.frustumCulled = false;
+    edgePoints.renderOrder = 2;
+    scene.add(edgePoints);
+
+    /* 星芒层：与主体共享 uSpin / uTime / uMix，自动跟随球体自转 */
+    sparkMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSpin: uniforms.uSpin, uTime: uniforms.uTime,
+        uPixelRatio: uniforms.uPixelRatio, uScale: uniforms.uScale, uMix: uniforms.uMix,
+        uStar: { value: makeStarSprite() }
+      },
+      transparent: true, depthWrite: false, depthTest: false,
+      blending: THREE.AdditiveBlending, vertexShader: VERT_SPARK, fragmentShader: FRAG_SPARK
+    });
+    sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+    sparkPoints.frustumCulled = false;
+    sparkPoints.renderOrder = 3;
+    scene.add(sparkPoints);
+
+    /* 中央星辉：散开态给星云一个呼吸的核心 */
+    var core = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: uniforms.uSprite.value, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false
+    }));
+    core.scale.set(7.4, 7.4, 1);
+    core.position.set(0, 0, -0.9);
+    core.renderOrder = -2;
+    core.name = 'core';
+    scene.add(core);
+
+    /* 远景星空：缓慢旋转的静态星点，提供"深空"纵深 */
+    var sfGeo = new THREE.BufferGeometry();
+    var sfPos = new Float32Array(900 * 3);
+    for (var s = 0; s < 900; s++) {
+      var r = rand(24, 52), a = rand(0, Math.PI * 2), b = Math.acos(rand(-1, 1));
+      sfPos[s * 3] = Math.sin(b) * Math.cos(a) * r;
+      sfPos[s * 3 + 1] = Math.sin(b) * Math.sin(a) * r * 0.6;
+      sfPos[s * 3 + 2] = -Math.abs(Math.cos(b) * r) - 6;
+    }
+    sfGeo.setAttribute('position', new THREE.BufferAttribute(sfPos, 3));
+    starfield = new THREE.Points(sfGeo, new THREE.PointsMaterial({
+      size: 0.42, map: uniforms.uSprite.value, color: 0x8fa8cc,
+      transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
+    }));
+    starfield.frustumCulled = false;
+    scene.add(starfield);
+
+    /* 交互 */
+    raycaster = new THREE.Raycaster();
+    planeZ = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    mouseWorld = new THREE.Vector3();
+    pointerNDC = new THREE.Vector2(0, 0);
+    bindPointer();
+
+    clock = new THREE.Clock();
+    applyTier(tierName === 'auto' ? detectTier() : tierName, true);
+    resize();
+    tick();
+    return true;
+  }
+
+  /* ======================= 7. 画质档位 ======================= */
+  var tierName = 'auto';
+  var SPARK_COUNT = 1000;   // 星芒层粒子数（四芒星，形成种类对比）
+  var currentTier = 'balanced';
+  var autoDowngraded = false;
+  var fpsAcc = 0, fpsFrames = 0, fpsChecked = 0;
+
+  function detectTier() {
+    var info = '';
+    try {
+      var gl = renderer.getContext();
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (ext) info = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+    } catch (e) { info = ''; }
+    if (/swiftshader|software|llvmpipe|basic render|angle \(google/i.test(info)) return 'eco';
+    if (/intel|hd graphics|uhd|mali|adreno|radeon vega/i.test(info)) return 'balanced';
+    if (IS_TOUCH && window.innerWidth < 900) return 'balanced';
+    return 'high';
+  }
+
+  function applyTier(name, initial) {
+    if (!TIERS[name]) name = 'balanced';
+    var t = TIERS[name];
+    currentTier = name;
+    geo.setDrawRange(0, Math.min(t.n, MAXN));
+    var pr = Math.min(window.devicePixelRatio || 1, t.dpr);
+    renderer.setPixelRatio(pr);
+    uniforms.uPixelRatio.value = pr;
+    uniforms.uDrift.value = REDUCED ? 0.20 : t.drift;
+    if (!initial) { setBloom(t.bloom); resize(); }
+    if (bloomOn !== t.bloom) setBloom(t.bloom);
+    var qv = document.querySelector('#panel [data-v="quality"]');
+    if (qv) qv.textContent = tierName === 'auto' ? ('自动 · ' + t.label) : t.label;
+  }
+
+  /* ======================= 8. 泛光管线 ======================= */
+  function initBloom() {
+    var w = Math.max(2, Math.floor(renderer.domElement.width / 2));
+    var h = Math.max(2, Math.floor(renderer.domElement.height / 2));
+    var opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, stencilBuffer: false };
+    rtScene = new THREE.WebGLRenderTarget(renderer.domElement.width, renderer.domElement.height, opt);
+    rtA = new THREE.WebGLRenderTarget(w, h, opt);
+    rtB = new THREE.WebGLRenderTarget(w, h, opt);
+
+    quadScene = new THREE.Scene();
+    quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
+    quadMesh.frustumCulled = false;
+    quadScene.add(quadMesh);
+
+    brightMat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, uThreshold: { value: CFG.bloomThreshold } },
+      vertexShader: VERT_QUAD, fragmentShader: FRAG_BRIGHT, depthTest: false, depthWrite: false
+    });
+    blurMat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2(1, 0) } },
+      vertexShader: VERT_QUAD, fragmentShader: FRAG_BLUR, depthTest: false, depthWrite: false
+    });
+    compMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tScene: { value: rtScene.texture }, tBloom: { value: rtA.texture },
+        uStrength: { value: CFG.bloomStrength }, uTime: { value: 0 },
+        uVignette: { value: 0.55 }, uGrain: { value: 0.018 }
+      },
+      vertexShader: VERT_QUAD, fragmentShader: FRAG_COMP, depthTest: false, depthWrite: false
+    });
+  }
+
+  function passTo(material, target) {
+    quadMesh.material = material;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(quadScene, quadCam);
+  }
+
+  function setBloom(on) {
+    if (on && !rtScene) {
+      try { initBloom(); } catch (e) { bloomOn = false; return; }
+    }
+    bloomOn = !!(on && rtScene);
+  }
+
+  /* ======================= 9. 照片层（主体 + 柔光 + 羽化边缘） ======================= */
+  function buildPhotoPlane(img, W, H, ws) {
+    var ts = Math.min(1, CFG.photoTexMax / Math.max(W, H));
+    var tw = Math.max(2, Math.round(W * ts));
+    var th = Math.max(2, Math.round(H * ts));
+    var cv = document.createElement('canvas');
+    cv.width = tw; cv.height = th;
+    var cx = cv.getContext('2d');
+    cx.drawImage(img, 0, 0, tw, th);
+
+    // 四边羽化：用 destination-out 擦除外圈，让照片边缘化进黑暗（不会误伤主体）
+    var f = Math.max(4, Math.round(Math.min(tw, th) * 0.05));
+    cx.globalCompositeOperation = 'destination-out';
+    function edgeGrad(x0, y0, x1, y1, rx, ry, rw, rh) {
+      var g = cx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = g; cx.fillRect(rx, ry, rw, rh);
+    }
+    edgeGrad(0, 0, f, 0, 0, 0, f, th);
+    edgeGrad(tw, 0, tw - f, 0, tw - f, 0, f, th);
+    edgeGrad(0, 0, 0, f, 0, 0, tw, f);
+    edgeGrad(0, th, 0, th - f, 0, th - f, tw, f);
+    cx.globalCompositeOperation = 'source-over';
+
+    if (photoTex) photoTex.dispose();
+    photoTex = new THREE.CanvasTexture(cv);
+    photoTex.minFilter = THREE.LinearFilter;
+    photoTex.magFilter = THREE.LinearFilter;
+    photoTex.generateMipmaps = false;
+    photoTex.needsUpdate = true;
+
+    if (photoMesh) { scene.remove(photoMesh); photoMesh.geometry.dispose(); photoMesh.material.dispose(); }
+    if (photoGlow) { scene.remove(photoGlow); photoGlow.geometry.dispose(); photoGlow.material.dispose(); }
+
+    photoMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: photoTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false
+    }));
+    photoMesh.position.set(0, 0, 0.02);
+    photoMesh.scale.set(W * ws, H * ws, 1);
+    photoMesh.renderOrder = 1;
+    scene.add(photoMesh);
+
+    photoGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: photoTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false
+    }));
+    photoGlow.position.set(0, 0, 0.014);
+    photoGlow.scale.set(W * ws * 1.06, H * ws * 1.06, 1);
+    photoGlow.renderOrder = -1;
+    scene.add(photoGlow);
+    photoMesh.visible = false;
+    photoGlow.visible = false;
+  }
+
+  /* ======================= 9.5 相册小照片（15 张，随球体自转） ======================= */
+  var ALBUM_MAX = 15;
+  var albumGroup = null, albumSprites = [], albumBox = null, tmpV3 = null;
+  var albumManual = false;
+
+  /* 圆角矩形路径，让相片卡不像硬邦邦的贴纸 */
+  function albumRound(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.lineTo(x + w - r, y);
+    g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r);
+    g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h);
+    g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r);
+    g.quadraticCurveTo(x, y, x + r, y);
+    g.closePath();
+  }
+
+  /* 从源图裁一块 4:3，画成带细白边的圆角相片卡 */
+  function albumCrop(src, sx, sy, sw, sh, tw, th) {
+    var c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    var g = c.getContext('2d');
+    var r = Math.max(5, Math.round(tw * 0.045));
+    var lw = Math.max(1, tw / 90);
+    g.save();
+    albumRound(g, 0, 0, tw, th, r);
+    g.clip();
+    g.fillStyle = '#060a14';
+    g.fillRect(0, 0, tw, th);
+    g.drawImage(src, sx, sy, sw, sh, 0, 0, tw, th);
+    g.restore();
+    albumRound(g, lw / 2, lw / 2, tw - lw, th - lw, r - lw / 2);
+    g.strokeStyle = 'rgba(224,236,255,.48)';
+    g.lineWidth = lw;
+    g.stroke();
+    return c;
+  }
+
+  /* 放大用图：自己上传的多张 → 整张等比缩放；默认裁块 → 按裁块放大 */
+  function albumBig(it) {
+    var sw0 = it.sw, sh0 = it.sh, sx0 = it.sx, sy0 = it.sy;
+    if (it.whole) {
+      sw0 = it.src.naturalWidth || it.src.width;
+      sh0 = it.src.naturalHeight || it.src.height;
+      sx0 = 0; sy0 = 0;
+    }
+    var longSide = 960;
+    var k = longSide / Math.max(sw0, sh0);
+    var bw = Math.max(2, Math.round(sw0 * Math.min(1, k)));
+    var bh = Math.max(2, Math.round(sh0 * Math.min(1, k)));
+    var c = document.createElement('canvas');
+    c.width = bw; c.height = bh;
+    var g = c.getContext('2d');
+    g.drawImage(it.src, sx0, sy0, sw0, sh0, 0, 0, bw, bh);
+    return c.toDataURL('image/jpeg', 0.9);
+  }
+
+  /* 按球面黄金角均匀撒点，15 张照片浮在球壳上随球自转 */
+  function buildAlbum(list) {
+    if (!albumGroup) {
+      albumGroup = new THREE.Group();
+      albumGroup.renderOrder = 4;
+      scene.add(albumGroup);
+    }
+    while (albumSprites.length) {
+      var oldSp = albumSprites.pop();
+      albumGroup.remove(oldSp);
+      if (oldSp.material.map) oldSp.material.map.dispose();
+      oldSp.material.dispose();
+    }
+
+    var N = Math.min(ALBUM_MAX, list.length);
+    var golden = Math.PI * (3 - Math.sqrt(5));
+    var tilt = 0.25;
+
+    for (var i = 0; i < N; i++) {
+      var it = list[i];
+      var tex = new THREE.CanvasTexture(albumCrop(it.src, it.sx, it.sy, it.sw, it.sh, 168, 126));
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+
+      var mat = new THREE.SpriteMaterial({
+        map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false
+      });
+      var sp = new THREE.Sprite(mat);
+      sp.scale.set(0.86, 0.645, 1);         // 世界单位：约 55×41 px，比粒子大、能看清又不压住星云
+      sp.renderOrder = 4;
+
+      var yy = 1 - (i / Math.max(1, N - 1)) * 2.0;
+      var radH = Math.sqrt(Math.max(0, 1 - yy * yy));
+      var th = golden * i + 0.55;
+      var rr = 4.6 + Math.random() * 0.95;
+      var px0 = Math.cos(th) * radH * rr + (Math.random() - 0.5) * 0.25;
+      var py0 = yy * rr * 0.94 + (Math.random() - 0.5) * 0.25;
+      var pz0 = Math.sin(th) * radH * rr + (Math.random() - 0.5) * 0.25;
+      sp.position.set(px0, py0 * Math.cos(tilt) - pz0 * Math.sin(tilt), py0 * Math.sin(tilt) + pz0 * Math.cos(tilt));
+
+      sp.userData.big = albumBig(it);
+      albumGroup.add(sp);
+      albumSprites.push(sp);
+    }
+
+    albumGroup.rotation.y = uniforms.uSpin.value;
+    var av = document.querySelector('#panel [data-v="album"]');
+    if (av) av.textContent = String(N);
+  }
+
+  /* 默认：从主照片随机裁 15 块，先让相册有内容 */
+  function buildAlbumFromImage(img) {
+    var W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    var AR = 4 / 3, list = [];
+    for (var i = 0; i < ALBUM_MAX; i++) {
+      var zr = 0.26 + Math.random() * 0.32;
+      var cw0 = Math.max(8, W * zr), ch0 = cw0 / AR;
+      if (ch0 > H) { ch0 = H; cw0 = ch0 * AR; }
+      if (cw0 > W) { cw0 = W; ch0 = cw0 / AR; }
+      list.push({
+        src: img,
+        sx: Math.random() * Math.max(0, W - cw0),
+        sy: Math.random() * Math.max(0, H - ch0),
+        sw: cw0, sh: ch0
+      });
+    }
+    buildAlbum(list);
+  }
+
+  /* 用户自己一次多选 ≤15 张照片 */
+  function buildAlbumFromFiles(files) {
+    var arr = Array.prototype.slice.call(files).slice(0, ALBUM_MAX);
+    if (!arr.length) return;
+    albumManual = true;
+    var got = [], done = 0, AR = 4 / 3;
+    function finish() { done++; if (done >= arr.length) buildAlbum(got); }
+    arr.forEach(function (f) {
+      var u = URL.createObjectURL(f), im = new Image();
+      im.onload = function () {
+        var W = im.naturalWidth, H = im.naturalHeight;
+        var cw0 = W, ch0 = cw0 / AR;
+        if (ch0 > H) { ch0 = H; cw0 = ch0 * AR; }
+        got.push({ src: im, sx: (W - cw0) / 2, sy: (H - ch0) / 2, sw: cw0, sh: ch0, whole: true });
+        finish();
+        URL.revokeObjectURL(u);
+      };
+      im.onerror = function () { finish(); URL.revokeObjectURL(u); };
+      im.src = u;
+    });
+  }
+
+  function openLightbox(sp) {
+    if (!albumBox) albumBox = document.getElementById('lightbox');
+    if (!albumBox) return;
+    albumBox.querySelector('img').src = sp.userData.big;
+    albumBox.classList.add('on');
+    albumBox.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeLightbox() {
+    if (!albumBox) albumBox = document.getElementById('lightbox');
+    if (!albumBox || !albumBox.classList.contains('on')) return;
+    albumBox.classList.remove('on');
+    albumBox.setAttribute('aria-hidden', 'true');
+  }
+
+  /* ======================= 10. 主色板提取 ======================= */
+  function extractPalette(data, cw, ch) {
+    // 12 个色相桶，按 饱和度 × 亮度 加权，取权重最高的 3 桶中心色作为星尘色
+    var buckets = [], i;
+    for (i = 0; i < 12; i++) buckets.push({ w: 0, r: 0, g: 0, b: 0 });
+    var step = Math.max(1, Math.floor(Math.sqrt(cw * ch / 6000)));
+    for (var y = 0; y < ch; y += step) {
+      for (var x = 0; x < cw; x += step) {
+        var o = (y * cw + x) * 4;
+        var a = data[o + 3];
+        if (a < 40) continue;
+        var r = data[o], g = data[o + 1], b = data[o + 2];
+        var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        var sat = mx === 0 ? 0 : (mx - mn) / mx;
+        var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        if (lum < 0.10 || sat < 0.12) continue;   // 灰阶不参与色板
+        var hue;
+        var d = mx - mn;
+        if (d === 0) continue;
+        if (mx === r) hue = ((g - b) / d + 6) % 6;
+        else if (mx === g) hue = (b - r) / d + 2;
+        else hue = (r - g) / d + 4;
+        var bi = Math.floor(hue / 6 * 12) % 12;
+        var w = sat * lum;
+        buckets[bi].w += w;
+        buckets[bi].r += r * w; buckets[bi].g += g * w; buckets[bi].b += b * w;
+      }
+    }
+    var ranked = buckets.filter(function (b) { return b.w > 0.5; })
+      .sort(function (p, q) { return q.w - p.w; }).slice(0, 3);
+    var pal = ranked.map(function (b) {
+      return [b.r / b.w / 255, b.g / b.w / 255, b.b / b.w / 255];
+    });
+    // 不足 3 个时用冷调补位，保证星云始终有协调的色彩层次
+    while (pal.length < 3) pal.push(pal.length === 0 ? [0.62, 0.74, 1.0] : pal[0]);
+    return pal;
+  }
+
+  /* 色相旋转：让星尘色板从照片主色派生出邻近色，颜色更丰富又不脏 */
+  function hslShift(c, deg) {
+    var mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]);
+    var l = (mx + mn) / 2, h = 0, s = 0;
+    if (mx !== mn) {
+      s = l > 0.5 ? (mx - mn) / (2 - mx - mn) : (mx - mn) / (mx + mn);
+      var d = mx - mn;
+      if (mx === c[0]) h = ((c[1] - c[2]) / d + (c[1] < c[2] ? 6 : 0)) / 6;
+      else if (mx === c[1]) h = ((c[2] - c[0]) / d + 2) / 6;
+      else h = ((c[0] - c[1]) / d + 4) / 6;
+    }
+    h = (h + deg / 360 + 1) % 1;
+    function h2r(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 0.5) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var q = l < 0.5 ? l * (1 + s) : (l + s - l * s), p = 2 * l - q;
+    return [h2r(p, q, h + 1 / 3), h2r(p, q, h), h2r(p, q, h - 1 / 3)];
+  }
+
+  /* ======================= 11. 照片 → 粒子 ======================= */
+  function loadPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var W = img.naturalWidth, H = img.naturalHeight;
+          if (!W || !H) throw new Error('空图片');
+
+          var scale = Math.min(1, CFG.sampleMax / Math.max(W, H));
+          var need = Math.sqrt(MAXN / (W * H));
+          if (need > scale) scale = Math.min(need, 4);
+          var cw = Math.max(2, Math.round(W * scale));
+          var ch = Math.max(2, Math.round(H * scale));
+
+          var cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          var ctx = cv.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, cw, ch);
+          var data = ctx.getImageData(0, 0, cw, ch).data;
+
+          var n = cw * ch;
+          var lumArr = new Float32Array(n);
+          var cum = new Float32Array(n + 1);
+          var total = 0;
+          for (var i = 0; i < n; i++) {
+            var a = data[i * 4 + 3];
+            var l = a < 8 ? 0 : (Math.pow((0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2]) / 255, 1.15) + 0.004);
+            lumArr[i] = l; total += l;
+            cum[i + 1] = cum[i] + l;
+          }
+          if (total <= 0) total = 1;
+
+          var ws = Math.min(CFG.photoMaxW / W, CFG.photoMaxH / H, CFG.photoMaxW / Math.max(W, H));
+          // 采样画布 ↔ 世界坐标换算：每 1 个采样像素对应的世界尺寸
+          var wsC = ws * (W / cw);
+          var wsR = ws * (H / ch);
+          photoNatW = W; photoNatH = H; photoWs = ws;
+          buildPhotoPlane(img, W, H, ws);
+          // 相册默认先从这张主照片裁 15 块；用户手动选过多张则不再覆盖
+          if (!albumManual) buildAlbumFromImage(img);
+
+          var pal = extractPalette(data, cw, ch);
+
+          for (var k = 0; k < MAXN; k++) {
+            // —— 亮度加权随机采样（前缀和 + 二分）
+            var rr = Math.random() * total;
+            var lo = 0, hi = n - 1;
+            while (lo < hi) {
+              var mid = (lo + hi) >> 1;
+              if (cum[mid + 1] < rr) lo = mid + 1; else hi = mid;
+            }
+            var px = lo % cw, py = (lo / cw) | 0;
+            var r8 = data[lo * 4], g8 = data[lo * 4 + 1], b8 = data[lo * 4 + 2];
+            if (data[lo * 4 + 3] < 8) { r8 = 200; g8 = 215; b8 = 245; }
+
+            var x = (px - cw / 2 + (Math.random() - 0.5)) * wsC;
+            var y = (ch / 2 - py + (Math.random() - 0.5)) * wsR;
+            var z = (Math.random() - 0.5) * 0.35;
+            aPhoto[k * 3] = x; aPhoto[k * 3 + 1] = y; aPhoto[k * 3 + 2] = z;
+
+            var lumv = (0.2126 * r8 + 0.7152 * g8 + 0.0722 * b8) / 255;
+            // 亮度整体压低：白色不再刺眼，星云靠色彩层次而不是亮度取胜
+            var bright = Math.pow(lumv, 0.55) * 1.00 + 0.15;
+            var cr = r8 / 255 * bright + 0.03, cg = g8 / 255 * bright + 0.03, cb = b8 / 255 * bright + 0.03;
+
+            // 星尘染色：照片主色 + 派生的邻近色，覆盖 66% 粒子；纯白只留 3%
+            var tint = Math.random();
+            var base = null;
+            if (tint < 0.14) base = pal[0];
+            else if (tint < 0.27) base = pal[1];
+            else if (tint < 0.38) base = pal[2];
+            else if (tint < 0.48) base = hslShift(pal[0], 42);
+            else if (tint < 0.56) base = hslShift(pal[1], -46);
+            else if (tint < 0.63) base = hslShift(pal[2], 28);
+            if (base) {
+              cr = cr * 0.28 + base[0] * 0.80;
+              cg = cg * 0.28 + base[1] * 0.80;
+              cb = cb * 0.28 + base[2] * 0.84;
+            } else if (tint < 0.665) {
+              cr = 0.72; cg = 0.76; cb = 0.84;      // 极少量冷白，亮度压到 0.8 以下
+            }
+            aColors[k * 3]     = Math.min(1.05, cr);
+            aColors[k * 3 + 1] = Math.min(1.05, cg);
+            aColors[k * 3 + 2] = Math.min(1.08, cb);
+
+            // 尺寸分三档：细尘 / 主粒 / 光斑，形成颗粒层次
+            var sizeRoll = Math.random();
+            var sizeBase;
+            if (sizeRoll < 0.58) sizeBase = 1.6 + Math.random() * 2.2;
+            else if (sizeRoll < 0.88) sizeBase = 3.2 + lumv * 5.6 + Math.random() * 1.2;
+            else sizeBase = 7.0 + lumv * 5.5;
+            aSizes[k] = sizeBase;
+
+            aPhases[k]  = Math.random() * Math.PI * 2;
+            aFreqs[k]   = 0.5 + Math.random() * 1.6;
+            aJitters[k] = Math.random();
+
+            // —— 球壳结构：球心留空，粒子集中包在球面上，边缘形成清晰的"包裹"轮廓
+            var uu = Math.random() * 2 - 1;
+            var thh = Math.random() * Math.PI * 2;
+            var sq = Math.sqrt(1 - uu * uu);
+            var layerPick = Math.random();
+            var rr0, layer;
+            if (layerPick < 0.12) {
+              layer = 0.0;
+              rr0 = 1.0 + Math.random() * 2.4;                // 球心薄雾，避免正中一个硬黑洞
+            } else if (layerPick < 0.24) {
+              layer = 0.0;
+              rr0 = 3.5 + (Math.random() - 0.5) * 1.0;        // 内壳
+            } else if (layerPick < 0.92) {
+              layer = 0.5;
+              rr0 = 5.4 + (Math.random() - 0.5) * 0.85;       // 主壳，最密
+            } else {
+              layer = 1.0;
+              rr0 = 6.9 + Math.random() * 1.0;                 // 外壳，稀薄
+            }
+            // 纬环调制：球面沿纬度有几条微凸的环带，自转时能看出结构和层次
+            rr0 += 0.22 * Math.cos(Math.asin(Math.max(-1, Math.min(1, uu))) * 5.2);
+            var sx = sq * Math.cos(thh) * rr0;
+            var sy = uu * rr0 * 0.94;
+            var sz = sq * Math.sin(thh) * rr0;
+            // 整体倾斜 ~14°，让球面朝向更立体
+            var tilt = 0.25;
+            var ty = sy * Math.cos(tilt) - sz * Math.sin(tilt);
+            var tz = sy * Math.sin(tilt) + sz * Math.cos(tilt);
+            sy = ty; sz = tz;
+
+            aLayers[k] = layer;
+            // 少量锚定照片位置，散开时从照片"长出去"而不是整体平移
+            aScatter[k * 3]     = sx * 0.92 + x * 0.08;
+            aScatter[k * 3 + 1] = sy * 0.92 + y * 0.08;
+            aScatter[k * 3 + 2] = sz;
+
+            var dx = rand(-0.5, 0.5), dy = rand(-0.5, 0.5), dz = rand(-0.5, 0.5);
+            var dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+            var amp = 0.30 + Math.random() * 0.80;
+            aDrifts[k * 3] = dx / dl * amp; aDrifts[k * 3 + 1] = dy / dl * amp; aDrifts[k * 3 + 2] = dz / dl * amp;
+
+            // 核心层略压暗，避免星核过曝成一团白
+            if (layer < 0.1) {
+              aColors[k * 3] *= 0.90; aColors[k * 3 + 1] *= 0.90; aColors[k * 3 + 2] *= 0.92;
+              aSizes[k] *= 0.88;
+            }
+            // 远景层压暗、缩小，形成"前中后景"
+            if (layer > 0.9) {
+              aColors[k * 3] *= 0.62; aColors[k * 3 + 1] *= 0.64; aColors[k * 3 + 2] *= 0.72;
+              aSizes[k] *= 0.62;
+            }
+          }
+
+          // —— 边缘星尘层（Sobel 梯度取 top）
+          var grad = new Float32Array(n);
+          for (var yy = 1; yy < ch - 1; yy++) {
+            for (var xx = 1; xx < cw - 1; xx++) {
+              var o0 = (yy * cw + xx) * 4;
+              var gx = Math.abs(data[o0 + 4] - data[o0 - 4]) + Math.abs(data[o0 + 4 + 1] - data[o0 - 4 + 1]);
+              var gy = Math.abs(data[o0 + cw * 4] - data[o0 - cw * 4]) + Math.abs(data[o0 + cw * 4 + 1] - data[o0 - cw * 4 + 1]);
+              grad[yy * cw + xx] = (gx + gy) / 510;
+            }
+          }
+          var picked = 0;
+          var tryLimit = CFG.edgeParticles * 14;
+          while (picked < CFG.edgeParticles && tryLimit-- > 0) {
+            var gi = Math.floor(Math.random() * n);
+            if (grad[gi] < 0.14) continue;
+            var gx2 = gi % cw, gy2 = (gi / cw) | 0;
+            edgePos[picked * 3] = (gx2 - cw / 2 + (Math.random() - 0.5)) * wsC;
+            edgePos[picked * 3 + 1] = (ch / 2 - gy2 + (Math.random() - 0.5)) * wsR;
+            edgePos[picked * 3 + 2] = (Math.random() - 0.5) * 0.3;
+            var gpal = pal[Math.floor(Math.random() * pal.length)];
+            edgeColors[picked * 3] = 0.55 + gpal[0] * 0.55;
+            edgeColors[picked * 3 + 1] = 0.62 + gpal[1] * 0.50;
+            edgeColors[picked * 3 + 2] = 0.70 + gpal[2] * 0.45;
+            edgeSizes[picked] = 1.2 + Math.random() * 3.2;
+            picked++;
+          }
+          edgeCount = picked;
+          edgeGeo.setDrawRange(0, edgeCount);
+
+          // —— 星芒层：稀疏四芒星，散在球壳外侧，随球体一起缓慢自转
+          for (var s2 = 0; s2 < SPARK_COUNT; s2++) {
+            var uu2 = Math.random() * 2 - 1;
+            var th2 = Math.random() * Math.PI * 2;
+            var sq2 = Math.sqrt(1 - uu2 * uu2);
+            var r2 = 6.0 + Math.random() * 2.6;
+            var sx2 = sq2 * Math.cos(th2) * r2;
+            var sy2 = uu2 * r2 * 0.94;
+            var sz2 = sq2 * Math.sin(th2) * r2;
+            var ty2 = sy2 * Math.cos(0.25) - sz2 * Math.sin(0.25);
+            var tz2 = sy2 * Math.sin(0.25) + sz2 * Math.cos(0.25);
+            sparkPos[s2 * 3] = sx2;
+            sparkPos[s2 * 3 + 1] = ty2;
+            sparkPos[s2 * 3 + 2] = tz2;
+            var pc = pal[s2 % pal.length];
+            sparkCol[s2 * 3]     = Math.min(1.0, pc[0] * 0.80 + 0.22);
+            sparkCol[s2 * 3 + 1] = Math.min(1.0, pc[1] * 0.80 + 0.24);
+            sparkCol[s2 * 3 + 2] = Math.min(1.0, pc[2] * 0.80 + 0.28);
+            sparkSz[s2] = 5 + Math.random() * 8;
+          }
+          sparkGeo.setDrawRange(0, SPARK_COUNT);
+          sparkGeo.attributes.position.needsUpdate = true;
+          sparkGeo.attributes.color.needsUpdate = true;
+          sparkGeo.attributes.aSize.needsUpdate = true;
+
+          geo.attributes.aPhoto.needsUpdate = true;
+          geo.attributes.aScatter.needsUpdate = true;
+          geo.attributes.color.needsUpdate = true;
+          geo.attributes.aSize.needsUpdate = true;
+          geo.attributes.aPhase.needsUpdate = true;
+          geo.attributes.aFreq.needsUpdate = true;
+          geo.attributes.aJitter.needsUpdate = true;
+          geo.attributes.aDrift.needsUpdate = true;
+          geo.attributes.aLayer.needsUpdate = true;
+          edgeGeo.attributes.position.needsUpdate = true;
+          edgeGeo.attributes.color.needsUpdate = true;
+          edgeGeo.attributes.aSize.needsUpdate = true;
+
+          URL.revokeObjectURL(url);
+          mix.level = 1;
+          resolve();
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('图片读取失败')); };
+      img.src = url;
+    });
+  }
+
+  /* ======================= 12. 手势：One Euro 滤波 + 滞回状态机 ======================= */
+  var HS = {
+    seen: false,
+    raw: 1.0,
+    filt: 1.0,
+    dv: 0,
+    prevRaw: 1.0,
+    inited: false,
+    lostAt: 0,
+    vel: 0,
+    prevOpen: 1.0
+  };
+  var handOpen = null, handPosT = null;
+  var handBusy = false, handsReady = false, handsInstance = null;
+  var cameraStarted = false, camEnabled = true, camStream = null;
+  var sendFails = 0;
+
+  var FINGERS = [[4, 3, 2], [8, 6, 5], [12, 10, 9], [16, 14, 13], [20, 18, 17]];
+
+  function calcOpenness(lms) {
+    var wrist = lms[0], sum = 0;
+    for (var i = 0; i < FINGERS.length; i++) {
+      var tip = lms[FINGERS[i][0]], mcp = lms[FINGERS[i][2]];
+      var dTW = dist3(tip, wrist), dMW = dist3(mcp, wrist);
+      if (dMW < 1e-6) continue;
+      sum += clamp((dTW / dMW - 1) * 1.55, 0, 1);
+    }
+    return sum / FINGERS.length;
+  }
+
+  /* One Euro Filter（简化实现）：低速重平滑、高速低延迟，解决手势抖动 */
+  function oneEuro(raw, dt) {
+    if (!HS.inited) { HS.filt = raw; HS.prevRaw = raw; HS.dv = 0; HS.inited = true; return raw; }
+    dt = Math.max(dt, 1 / 240);
+    var beta = 0.042, minCut = 0.52, dCut = 0.85;
+    var dx = (raw - HS.prevRaw) / dt;
+    var aD = 1 / (1 + (1 / (2 * Math.PI * dCut)) / dt);
+    HS.dv += aD * (dx - HS.dv);
+    var cutoff = minCut + beta * Math.abs(HS.dv);
+    var a = 1 / (1 + (1 / (2 * Math.PI * cutoff)) / dt);
+    HS.filt += a * (raw - HS.filt);
+    HS.prevRaw = raw;
+    return clamp(HS.filt, 0, 1);
+  }
+
+  function setupMediaPipe() {
+    if (handsReady) return;
+    if (!window.Hands) { say('手势组件加载失败'); return; }
+    try {
+      handsInstance = new Hands({
+        locateFile: function (f) {
+          // 内联 data URL 优先：file:// 双击直开时浏览器禁止 fetch 本地 wasm
+          if (window.HANDS_INLINE && Object.prototype.hasOwnProperty.call(window.HANDS_INLINE, f)) return window.HANDS_INLINE[f];
+          return 'libs/hands/' + f;
+        }
+      });
+      handsInstance.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.55,
+        minTrackingConfidence: 0.5
+      });
+      handsInstance.onResults(function (res) {
+        var has = !!(res.multiHandLandmarks && res.multiHandLandmarks.length);
+        var now = performance.now();
+        if (has) {
+          if (!HS.seen) HS.inited = false;  // 重新出现时重置滤波，避免拖影
+          HS.seen = true;
+          HS.lostAt = now;
+          var lms = res.multiHandLandmarks[0];
+          handOpen = calcOpenness(lms);
+          // 手掌位置（腕部）→ NDC（镜像）
+          var wrist = lms[0];
+          handPosT.set(-(wrist.x * 2 - 1), -(wrist.y - 0.5) * 1.6);
+        } else {
+          HS.seen = false;
+          HS.lostAt = now;
+        }
+      });
+      handsReady = true;
+    } catch (e) {
+      say('手势组件初始化失败');
+    }
+  }
+
+  function startCamera() {
+    if (cameraStarted || !camEnabled || !photoApplied) return;
+    if (!window.Hands || !window.Camera || !handsReady) return;
+    cameraStarted = true;
+    try {
+      var cam = new Camera(camVideo, {
+        onFrame: async function () {
+          if (handBusy || !handsInstance) return;
+          handBusy = true;
+          try { await handsInstance.send({ image: camVideo }); sendFails = 0; }
+          catch (e) { if (++sendFails > 18) { cameraStarted = false; } }
+          handBusy = false;
+        },
+        width: 640,
+        height: 480
+      });
+      cam.start().then(function () {
+        camOff.style.display = 'none';
+        camWrap.classList.remove('hidden');
+        camWrap.classList.add('show');
+        if (camWrap.parentNode) camWrap.style.display = '';
+        HS.lostAt = performance.now();
+      }).catch(function () {
+        cameraStarted = false;
+        camOff.textContent = '摄像头不可用';
+        camOff.style.display = '';
+        say('摄像头不可用 · 按住鼠标可模拟握拳');
+      });
+    } catch (e) {
+      cameraStarted = false;
+      say('摄像头不可用 · 按住鼠标可模拟握拳');
+    }
+  }
+
+  /* ======================= 13. 形态状态机 ======================= */
+  var mix = { level: 1.0, target: 1.0, mode: 'nebula', lastChange: 0 };
+  var photoZoom = 0.78;
+  var impact = 0;
+  var collapseBoost = 0;
+
+  function updateMorph(dt, now, openness) {
+    var mode = mix.mode;
+    var tgt = mix.target;
+
+    // —— 滞回 + 最短保持时间，避免阈值附近闪烁
+    if (mode === 'photo') {
+      if (openness > CFG.exitPhoto && now - mix.lastChange > CFG.holdMs) { mode = 'free'; mix.lastChange = now; }
+      else tgt = 0;
+    } else if (openness < CFG.enterPhoto && now - mix.lastChange > CFG.holdMs) {
+      mode = 'photo'; mix.lastChange = now; tgt = 0;
+    } else if (openness > CFG.enterNebula) {
+      mode = 'nebula'; tgt = 1;
+    } else {
+      mode = 'free'; tgt = openness;   // 中间区间：连续映射
+    }
+    mix.mode = mode;
+    mix.target = tgt;
+
+    // —— 收敛速度：握拳吸入更快；快速握拳再加成
+    var spd = (tgt < 0.15 && mix.level > 0.10) ? CFG.morphFist : CFG.morphBase;
+    spd += collapseBoost;
+    mix.level += (tgt - mix.level) * Math.min(1, dt * spd);
+    collapseBoost *= Math.max(0, 1 - dt * 2.5);
+
+    return mix.level;
+  }
+
+  /* ======================= 14. 鼠标 / 触摸 ======================= */
+  function bindPointer() {
+    window.addEventListener('pointermove', function (ev) {
+      pointerNDC.x = (ev.clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(ev.clientY / window.innerHeight) * 2 + 1;
+      pointerLast = performance.now();
+      pointerActive = true;
+    }, { passive: true });
+
+    window.addEventListener('pointerdown', function (ev) {
+      if (ev.target && ev.target.tagName === 'BUTTON') return;
+      pointerDown = true;
+      pointerPulse = 1.25;
+      ptrStartX = ev.clientX; ptrStartY = ev.clientY; ptrStartT = performance.now();
+    });
+
+    window.addEventListener('pointerup', function (ev) {
+      pointerDown = false;
+      // 轻点（非拖动）命中球面上的小照片 → 放大查看
+      if (!albumSprites.length) return;
+      if (ev.target && ev.target.closest && (ev.target.closest('#panel') || ev.target.closest('#menuBtn'))) return;
+      var dur = performance.now() - ptrStartT;
+      var dx = ev.clientX - ptrStartX, dy = ev.clientY - ptrStartY;
+      if (dur > 460 || dx * dx + dy * dy > 150) return;
+      try {
+        var ndc = new THREE.Vector2(
+          (ev.clientX / window.innerWidth) * 2 - 1,
+          -(ev.clientY / window.innerHeight) * 2 + 1
+        );
+        raycaster.setFromCamera(ndc, camera);
+        var hits = raycaster.intersectObjects(albumSprites, false);
+        if (hits.length) { openLightbox(hits[0].object); pluck('tap'); }
+      } catch (e) { /* 命中失败不阻塞交互 */ }
+    });
+    window.addEventListener('pointercancel', function () { pointerDown = false; });
+    window.addEventListener('pointerleave', function () { pointerActive = false; pointerDown = false; });
+  }
+
+  /* ======================= 15. 音频（可选，默认静音，Web Audio 合成） ======================= */
+  var audioCtx = null, soundOn = false, lastSfx = 0;
+
+  function ensureAudio() {
+    if (audioCtx) return audioCtx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+    return audioCtx;
+  }
+
+  function pluck(kind) {
+    if (!soundOn || !audioCtx) return;
+    var now = performance.now();
+    if (now - lastSfx < 420) return;
+    lastSfx = now;
+    var t0 = audioCtx.currentTime;
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = 'sine';
+    var base = kind === 'gather' ? 220 : 330;
+    osc.frequency.setValueAtTime(base, t0);
+    osc.frequency.exponentialRampToValueAtTime(base * (kind === 'gather' ? 1.4 : 0.7), t0 + 1.4);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(0.055, t0 + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.6);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t0); osc.stop(t0 + 1.7);
+  }
+
+  /* ======================= 16. 主循环 ======================= */
+  var frameCount = 0;
+  var lastStatusMode = '';
+  var camLastToggle = 0;
+
+  function tick() {
+    requestAnimationFrame(tick);
+    if (!renderer) return;
+    var dt = Math.min(clock.getDelta(), 0.05);
+    var t = clock.elapsedTime;
+    var now = performance.now();
+
+    // —— 输入：手 / 鼠标按住 / 无输入
+    var openness;
+    if (HS.seen && handOpen !== null) {
+      openness = oneEuro(handOpen, dt);
+    } else if (pointerDown) {
+      openness = 0.0;                                   // 无摄像头：按住模拟握拳
+    } else if (now - HS.lostAt < 1400 && !HS.seen && !pointerDown) {
+      openness = 1.0;                                   // 丢手 1.4s 内平滑回散开
+    } else {
+      openness = 1.0;
+    }
+
+    // —— 一次性手势事件：快速张手 → 爆发冲击；快速握拳 → 引力加速
+    var dOpen = (openness - HS.prevOpen) / Math.max(dt, 1 / 240);
+    HS.prevOpen = openness;
+    if (dOpen > 1.15 && openness > 0.52 && impact < 0.35) {
+      impact = 1.0;
+      pluck('scatter');
+    } else if (dOpen < -1.25 && openness < 0.42) {
+      collapseBoost = 4.5;
+      pluck('gather');
+    }
+
+    var m = updateMorph(dt, now, openness);
+
+    // —— 手掌位置 → 世界坐标（视差权重由 aLayer 在 shader 内决定）
+    var hw = handPosT;
+    if (!HS.seen || pointerDown) { hw.x *= 0.94; hw.y *= 0.94; }
+    uniforms.uHand.value.x += (hw.x * 1.3 - uniforms.uHand.value.x) * Math.min(1, dt * 3.5);
+    uniforms.uHand.value.y += (hw.y * 0.9 - uniforms.uHand.value.y) * Math.min(1, dt * 3.5);
+
+    // —— 爆发冲击衰减
+    impact *= Math.max(0, 1 - dt * 2.6);
+    uniforms.uImpact.value = impact;
+
+    // —— 照片放大：进入照片态时 0.78 → 1，带弹性
+    if (m < 0.34) photoZoom += (1 - photoZoom) * Math.min(1, dt * 4.6);
+    else photoZoom += (0.78 - photoZoom) * Math.min(1, dt * 3.0);
+    uniforms.uPhotoScale.value = photoZoom;
+
+    uniforms.uTime.value = t;
+    uniforms.uSpin.value = t * (REDUCED ? 0.0 : 0.12);   // 球体缓慢自转
+
+    // —— 相册小照片：跟着球体一起转，只在散开态出现；背面稍暗出纵深
+    if (albumGroup && albumSprites.length) {
+      albumGroup.rotation.y = uniforms.uSpin.value;
+      var aop = smoothstep(0.22, 0.62, m);
+      albumGroup.visible = aop > 0.02;
+      if (albumGroup.visible) {
+        if (!tmpV3) tmpV3 = new THREE.Vector3();
+        for (var ai = 0; ai < albumSprites.length; ai++) {
+          var asp = albumSprites[ai];
+          asp.getWorldPosition(tmpV3);
+          var front = Math.max(0, Math.min(1, (tmpV3.z + 6.5) / 13.0));
+          asp.material.opacity = aop * (0.38 + 0.45 * front);
+        }
+      }
+    }
+    uniforms.uMix.value = m;
+
+    // —— 鼠标斥力场：仅最近 2.2s 有移动时才施加，避免指针停在中心压出空洞
+    if (pointerNDC) {
+      raycaster.setFromCamera(pointerNDC, camera);
+      if (raycaster.ray.intersectPlane(planeZ, mouseWorld)) uniforms.uMouse.value.copy(mouseWorld);
+      pointerActive = (now - pointerLast) < 2200;
+      pointerPulse = Math.max(0, pointerPulse - dt * 2.8);
+      var tgtF = (pointerActive && !pointerDown ? 0.62 : 0.0) + pointerPulse;
+      mouseForce += (tgtF - mouseForce) * Math.min(1, dt * 6);
+      uniforms.uMouseForce.value = mouseForce;
+    }
+
+    // —— 中央星辉 / 照片层淡入 / 呼吸
+    var core = scene.getObjectByName('core');
+    if (core) core.material.opacity = 0.05 * m * (0.85 + 0.15 * Math.sin(t * 0.9));
+
+    if (photoMesh) {
+      // 照片态 m<0.30 完全显影，m>0.30 完全隐藏（与粒子聚合同步，边缘有过渡）
+      var op = smoothstep(0.30, 0.04, m);
+      photoMesh.material.opacity = op;
+      var breathe = 1 + Math.sin(t * 0.85) * 0.0035;
+      photoMesh.scale.set(photoNatW * photoWs * photoZoom * breathe, photoNatH * photoWs * photoZoom * breathe, 1);
+      photoMesh.position.x = -uniforms.uMouse.value.x * 0.045 + uniforms.uHand.value.x * 0.10;
+      photoMesh.position.y = -uniforms.uMouse.value.y * 0.045 + uniforms.uHand.value.y * 0.07;
+      photoMesh.visible = op > 0.012;
+      if (photoGlow) {
+        photoGlow.material.opacity = op * (0.42 + 0.10 * Math.sin(t * 1.1));
+        photoGlow.scale.set(photoNatW * photoWs * photoZoom * 1.06, photoNatH * photoWs * photoZoom * 1.06, 1);
+        photoGlow.position.copy(photoMesh.position);
+        photoGlow.visible = photoMesh.visible;
+      }
+    }
+
+    if (starfield && !REDUCED) {
+      starfield.rotation.y = t * 0.006;
+      starfield.rotation.z = Math.sin(t * 0.03) * 0.02;
+    }
+
+    if (!REDUCED) {
+      camera.position.x = Math.sin(t * 0.13) * 0.32;
+      camera.position.y = Math.cos(t * 0.09) * 0.20;
+      camera.lookAt(0, 0, 0);
+    }
+
+    // —— 渲染：泛光开启时走自建 RT 管线，否则直出
+    if (bloomOn && rtScene) {
+      renderer.setRenderTarget(rtScene);
+      renderer.clear();
+      renderer.render(scene, camera);
+
+      brightMat.uniforms.tDiffuse.value = rtScene.texture;
+      passTo(brightMat, rtA);
+
+      blurMat.uniforms.tDiffuse.value = rtA.texture;
+      blurMat.uniforms.uDir.value.set(1.6 / rtA.width, 0);
+      passTo(blurMat, rtB);
+
+      blurMat.uniforms.tDiffuse.value = rtB.texture;
+      blurMat.uniforms.uDir.value.set(0, 1.6 / rtA.height);
+      passTo(blurMat, rtA);
+
+      compMat.uniforms.tScene.value = rtScene.texture;
+      compMat.uniforms.tBloom.value = rtA.texture;
+      compMat.uniforms.uTime.value = t;
+      passTo(compMat, null);
+    } else {
+      renderer.render(scene, camera);
+    }
+
+    // —— 状态文案（每 8 帧刷新一次，克制）
+    if ((frameCount++ & 7) === 0) updateStatus(openness, m);
+
+    // —— 帧率自适应：前 3 秒采样，低于 40fps 自动降一档
+    if (!REDUCED && fpsChecked < 3 && currentTier !== 'eco') {
+      fpsAcc += dt; fpsFrames++;
+      if (fpsFrames >= 90) {
+        var fps = fpsFrames / Math.max(fpsAcc, 1e-3);
+        fpsChecked = 3;
+        if (fps < 40 && !autoDowngraded) {
+          autoDowngraded = true;
+          applyTier(currentTier === 'high' ? 'balanced' : 'eco', false);
+        }
+      } else if (fpsAcc > 3.0) {
+        var fps2 = fpsFrames / fpsAcc;
+        fpsChecked = 3;
+        if (fps2 < 34 && currentTier !== 'eco' && !autoDowngraded) {
+          autoDowngraded = true;
+          applyTier('eco', false);
+        }
+      }
+    }
+  }
+
+  function updateStatus(openness, m) {
+    if (serverHint()) return;
+    var txt;
+    if (pointerDown) txt = '按住不放 · 星光正在汇聚';
+    else if (!HS.seen && !cameraStarted) txt = '正在寻找手掌';
+    else if (!HS.seen) txt = '手掌离开视野 · 星云缓缓散开';
+    else if (m < 0.20) txt = '轻轻握拳，让星光重新汇聚';
+    else if (openness > 0.70) txt = '张开手掌，让记忆化作星尘';
+    else txt = '缓缓开合，让记忆在星尘中呼吸';
+    if (txt !== lastStatusMode) { lastStatusMode = txt; say(txt); }
+  }
+
+  var hintOnce = false;
+  function serverHint() {
+    if (hintOnce && statusEl.textContent.indexOf('手势') >= 0) return true;
+    return false;
+  }
+
+  /* ======================= 17. 应用照片 ======================= */
+  var photoApplied = false;
+
+  function applyPhoto(f) {
+    say('正在读取照片…');
+    loadPhoto(f).then(function () {
+      photoApplied = true;
+      intro.classList.add('gone');
+      menuBtn.classList.add('show');
+      statusEl.classList.add('show');
+      if (camEnabled) { camWrap.classList.remove('hidden'); }
+      setupMediaPipe();
+      startCamera();
+      say('正在寻找手掌');
+    }).catch(function () {
+      say('图片读取失败，请重试');
+    });
+  }
+
+  function openPicker() {
+    // 清空 value，保证重复选择同一张也能触发 change
+    fileInput.value = '';
+    fileInput.click();
+  }
+
+  /* ======================= 18. 交互绑定 ======================= */
+  enterBtn.addEventListener('click', openPicker);
+
+  var albumBtn = document.getElementById('albumBtn');
+  if (albumBtn) albumBtn.addEventListener('click', openAlbumPicker);
+
+  /* 拖拽：把图片直接拖进窗口；≥2 张进相册，单张替换主照片 */
+  window.addEventListener('dragover', function (ev) { ev.preventDefault(); });
+  window.addEventListener('drop', function (ev) {
+    ev.preventDefault();
+    var fs = ev.dataTransfer && ev.dataTransfer.files;
+    if (!fs || !fs.length) return;
+    var imgs = [];
+    for (var i = 0; i < fs.length && imgs.length < ALBUM_MAX; i++) {
+      if (/^image\//.test(fs[i].type)) imgs.push(fs[i]);
+    }
+    if (!imgs.length) return;
+    if (imgs.length >= 2) {
+      if (!photoApplied) applyPhoto(imgs[0]);
+      buildAlbumFromFiles(imgs);
+      say('已加入 ' + imgs.length + ' 张相册照片');
+    } else {
+      applyPhoto(imgs[0]);
+    }
+  });
+  fileInput.addEventListener('change', function () {
+    var f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    if (!renderer) { pendingFile = f; return; }
+    applyPhoto(f);
+  });
+
+  var pendingFile = null;
+
+  var albumInput = document.getElementById('albumInput');
+  function openAlbumPicker() {
+    albumInput.value = '';
+    albumInput.click();
+  }
+  albumInput.addEventListener('change', function () {
+    var files = albumInput.files;
+    if (!files || !files.length) return;
+    buildAlbumFromFiles(files);
+    say('相册已更新 · 共 ' + Math.min(ALBUM_MAX, files.length) + ' 张');
+  });
+
+  // 大图查看层：点击任意处或按 ESC 关闭
+  (function bindLightbox() {
+    var box = document.getElementById('lightbox');
+    if (!box) return;
+    albumBox = box;
+    box.addEventListener('click', closeLightbox);
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') closeLightbox();
+    });
+  })();
+
+  menuBtn.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var open = panel.classList.toggle('open');
+    menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  document.addEventListener('click', function (ev) {
+    if (!panel.contains(ev.target) && ev.target !== menuBtn) {
+      panel.classList.remove('open');
+      menuBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  panel.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('button') : null;
+    if (!btn) return;
+    var act = btn.getAttribute('data-act');
+    if (act === 'photo') openPicker();
+    else if (act === 'album') openAlbumPicker();
+    else if (act === 'cam') toggleCam();
+    else if (act === 'sound') toggleSound();
+    else if (act === 'quality') cycleQuality();
+    else if (act === 'shot') saveShot();
+    else if (act === 'full') toggleFull();
+  });
+
+  function toggleCam() {
+    camEnabled = !camEnabled;
+    var v = document.querySelector('#panel [data-v="cam"]');
+    if (v) v.textContent = camEnabled ? '开' : '关';
+    if (camEnabled) {
+      camWrap.classList.remove('hidden');
+      if (photoApplied) startCamera();
+    } else {
+      camWrap.classList.add('hidden');
+      try {
+        if (window.Camera && camVideo.srcObject) {
+          var tr = camVideo.srcObject.getTracks();
+          tr.forEach(function (x) { x.stop(); });
+          camVideo.srcObject = null;
+        }
+      } catch (e) { /* 忽略停止失败 */ }
+      cameraStarted = false;
+      HS.seen = false;
+    }
+  }
+
+  function toggleSound() {
+    soundOn = !soundOn;
+    var v = document.querySelector('#panel [data-v="sound"]');
+    if (v) v.textContent = soundOn ? '开' : '关';
+    if (soundOn) { var ctx = ensureAudio(); if (ctx && ctx.state === 'suspended') ctx.resume(); }
+  }
+
+  function cycleQuality() {
+    var order = ['auto', 'high', 'balanced', 'eco'];
+    var idx = order.indexOf(tierName);
+    tierName = order[(idx + 1) % order.length];
+    applyTier(tierName === 'auto' ? detectTier() : tierName, false);
+  }
+
+  function saveShot() {
+    try {
+      renderer.render(scene, camera);           // 确保帧缓冲有内容（未开 preserveDrawingBuffer）
+      var a = document.createElement('a');
+      a.download = '星光粒子相册_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+      a.href = renderer.domElement.toDataURL('image/png');
+      a.click();
+    } catch (e) {
+      say('当前环境不支持保存画面');
+    }
+  }
+
+  function toggleFull() {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+  }
+
+  window.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') { panel.classList.remove('open'); menuBtn.setAttribute('aria-expanded', 'false'); }
+    if (ev.code === 'Space') {
+      ev.preventDefault();
+      pointerDown = !pointerDown;
+      if (!pointerDown) impact = 0.9;
+      else collapseBoost = 3.5;
+    }
+  });
+
+  window.addEventListener('resize', function () { resize(); });
+
+  function resize() {
+    if (!renderer || !camera) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+    if (bloomOn && rtScene) {
+      var dpr = renderer.getPixelRatio();
+      rtScene.setSize(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
+      var bw = Math.max(2, Math.floor(w * dpr / 2)), bh = Math.max(2, Math.floor(h * dpr / 2));
+      rtA.setSize(bw, bh); rtB.setSize(bw, bh);
+    }
+  }
+
+  /* ======================= 19. 依赖加载（全部本地） ======================= */
+  function loadScript(src, onload, onerror, progress) {
+    var s = document.createElement('script');
+    s.src = src;
+    if (progress) bar.classList.add('on');
+    s.async = false;
+    s.onload = function () { s.remove(); if (progress) bar.style.width = progress + '%'; onload(); };
+    s.onerror = function () { s.remove(); if (onerror) onerror(); };
+    document.head.appendChild(s);
+  }
+
+  function startAll() {
+    bar.classList.add('on');
+    bar.style.width = '18%';
+    loadScript('libs/three.min.js', function () {
+      bar.style.width = '46%';
+      var ok = boot();
+      if (!ok) return;
+      libsOK = true;
+      if (pendingFile) { applyPhoto(pendingFile); pendingFile = null; }
+      bar.style.width = '58%';
+      // 手势库后台加载，不阻塞首屏与照片流程
+      setTimeout(function () {
+        loadScript('libs/camera_utils.js', function () {
+          bar.style.width = '70%';
+          loadScript('libs/hands/assets_inline.js', function () {
+            bar.style.width = '88%';
+            loadScript('libs/hands/hands.js', function () {
+              bar.style.width = '100%';
+              setTimeout(function () { bar.classList.remove('on'); }, 600);
+              if (photoApplied) { setupMediaPipe(); startCamera(); }
+            }, function () { bar.classList.remove('on'); say('手势组件缺失 · 可用鼠标体验'); }, 0);
+          }, function () { bar.classList.remove('on'); }, 0);
+        }, function () { bar.classList.remove('on'); }, 0);
+      }, 120);
+    }, function () {
+      bar.classList.remove('on');
+      say('3D 组件加载失败（libs/three.min.js 缺失）');
+    }, 8);
+  }
+
+  var libsOK = false;
+
+  /* 载入手势库后若照片已就绪，补一次启动 */
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      if (photoApplied && window.Hands && !handsReady) { setupMediaPipe(); startCamera(); }
+    }, 900);
+  });
+
+  /* 首屏三元背景：three 未加载时也先显示静态星空（极简） */
+  startAll();
+})();
+</script>
+</body>
+</html>
